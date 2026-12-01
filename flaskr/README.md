@@ -56,7 +56,13 @@ pip install -r requirements.txt
 
 ## Starting the development server
 
-Done by running the following in the root of the project. Note that not setting a registration code locks registering for new accounts:
+Done by running the following in the root of the project. Note that not setting a registration code locks registering for new accounts. To set it as blank after editing it, use:
+
+```bash
+export REGISTRATION_CODE=""
+```
+
+To start the server:
 
 ```bash
 export REGISTRATION_CODE="SecretRegistrationCode"
