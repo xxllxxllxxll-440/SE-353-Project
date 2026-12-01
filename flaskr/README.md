@@ -59,7 +59,7 @@ pip install -r requirements.txt
 Done by running the following in the root of the project. Note that not setting a registration code locks registering for new accounts:
 
 ```bash
-export REGISTRATION_CODE = "SecretRegistrationCode"
+export REGISTRATION_CODE="SecretRegistrationCode"
 flask --app flaskr run --debug
 ```
 
