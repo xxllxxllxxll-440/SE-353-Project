@@ -32,6 +32,7 @@ def create_app(test_config=None):
         return 'Hello, World!'
 
     from . import auth, dashboard, financial, workbench
+    app.config['REGISTRATION_CODE'] = os.envrion.get('REGISTRATION_CODE')
     app.register_blueprint(auth.bp)
     app.register_blueprint(dashboard.bp)
     app.register_blueprint(workbench.bp)
