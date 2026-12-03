@@ -45,24 +45,20 @@ def valid_date(value):
 
 
 def get_connection():
-    """Connect to the shared Aiven database with CA verification enabled."""
-    expected = ["DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_SSL_CA"]
+    expected = ["DB_HOST", "DB_USER", "DB_PASSWORD"]
     missing = [k for k in expected if not os.getenv(k)]
+
     if missing:
-        raise RuntimeError("Add these fields to .env: " + ", ".join(missing))
-    ca = Path(os.environ["DB_SSL_CA"]).expanduser()
-    if not ca.is_file():
-        raise RuntimeError("DB_SSL_CA must point to your downloaded Aiven CA certificate")
+        raise RuntimeError(
+            "Missing database environment variables: " + ", ".join(missing)
+        )
+
     return mysql.connector.connect(
         host=os.environ["DB_HOST"],
-        port=int(os.environ["DB_PORT"]),
+        port=int(os.getenv("DB_PORT", "3306")),
         user=os.environ["DB_USER"],
         password=os.environ["DB_PASSWORD"],
         database=os.getenv("DB_NAME", "restaurant_project"),
-        ssl_ca=str(ca),
-        ssl_disabled=False,
-        ssl_verify_cert=True,
-        ssl_verify_identity=True,
         connection_timeout=10,
         autocommit=False,
     )
