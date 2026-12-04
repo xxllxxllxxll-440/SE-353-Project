@@ -971,3 +971,30 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 	scroll-behavior: auto !important;
 	transition: none !important;
 	} }
+
+/* Inventory usage and financial correction controls. */
+.record-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.btn.danger {
+    color: #9e362a;
+    background: #fff1ed;
+    border-color: #e8b9ad;
+}
+.btn.danger:hover {
+    background: #ffe1d9;
+}
+.correction-summary {
+    margin: 12px 0 20px;
+    overflow-wrap: anywhere;
+}
+.correction-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+    align-items: center;
+}
