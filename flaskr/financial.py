@@ -6,11 +6,12 @@ Filters are read-only GET parameters, not database changes.
 from datetime import date
 from decimal import Decimal
 
-from flask import Blueprint, current_app, flash, render_template, request
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from mysql.connector import Error as DatabaseError
 
 from database.app import database
 from flaskr.auth import login_required
+from flaskr.security import check_csrf
 
 bp = Blueprint('financial', __name__, url_prefix='/financial')
 
@@ -69,3 +70,55 @@ def view():
                            selected_category=category,
                            start_date=start_date.isoformat(),
                            end_date=end_date.isoformat())
+
+
+def _history_url():
+    # Preserve the date/category filters without accepting an arbitrary redirect URL.
+    filters = {key: request.args[key] for key in ('start_date', 'end_date', 'category')
+               if request.args.get(key)}
+    return url_for('financial.view', **filters)
+
+
+@bp.route('/<kind>/<int:record_id>/<action>', methods=['GET', 'POST'])
+@login_required
+def change_record(kind, record_id, action):
+    if kind not in ('revenue', 'expense') or action not in ('edit', 'delete'):
+        abort(404)
+    back_url = _history_url()
+    if request.method == 'POST':
+        check_csrf()
+        try:
+            if action == 'edit':
+                database.update_financial_record(
+                    kind, record_id, request.form.get('transaction_date', ''),
+                    request.form.get('amount', ''), request.form.get('description', ''),
+                    source=request.form.get('source', ''),
+                    expense_category_id=request.form.get('expense_category_id'))
+            else:
+                if request.form.get('confirm_delete') != 'yes':
+                    raise ValueError('Please confirm that you want to delete this record.')
+                database.delete_financial_record(kind, record_id)
+        except ValueError as error:
+            flash(str(error), 'error')
+        except (DatabaseError, RuntimeError):
+            current_app.logger.exception('Could not change financial record')
+            flash('The financial record could not be saved. Check the database connection and record before retrying.', 'error')
+        else:
+            flash('Financial record updated.' if action == 'edit' else 'Financial record deleted.', 'success')
+            return redirect(back_url)
+    try:
+        record = database.financial_record(kind, record_id)
+        if record is None:
+            flash('Financial record no longer exists.', 'error')
+            return redirect(back_url)
+        if record['purchase_id'] is not None:
+            return redirect(url_for('workbench.change_purchase', purchase_id=record['purchase_id'], action=action))
+        categories = (database.fetch_all('SELECT expense_category_id, name FROM expense_categories ORDER BY name')
+                      if kind == 'expense' and action == 'edit' else [])
+    except (DatabaseError, RuntimeError):
+        current_app.logger.exception('Could not load financial record')
+        flash('Financial record could not be loaded. Check your database connection.', 'error')
+        return render_template('financial/change.html', record=None, back_url=back_url,
+                               kind=kind, action=action), 503
+    return render_template('financial/change.html', record=record, kind=kind, action=action,
+                           categories=categories, back_url=back_url)
