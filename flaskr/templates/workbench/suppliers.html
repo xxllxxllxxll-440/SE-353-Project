@@ -14,6 +14,7 @@
 <section class="panel">
     <h2>Supplier directory</h2>
     <p class="helper">Active suppliers from the restaurant database.</p>
+    {% if load_failed %}<div class="flash flash-error">Could not load suppliers. Ask the hosting administrator to check database access and server logs.</div>{% endif %}
     {% for supplier in suppliers %}
         <div class="supplier-row">
             <span class="supplier-icon" aria-hidden="true">{{ supplier.name[:1] | upper }}</span>
@@ -23,7 +24,7 @@
             <span class="supplier-phone">{{ supplier.phone or 'No phone on file' }}</span>
         </div>
     {% else %}
-        <p class="helper">No suppliers found. Add them using your database setup before recording purchases.</p>
+        <p class="helper">{% if not load_failed %}No active suppliers found. Check the vendors table in the connected database before recording purchases.{% endif %}</p>
     {% endfor %}
 </section>
 {% endblock %}

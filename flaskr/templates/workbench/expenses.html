@@ -15,6 +15,7 @@
     <section class="panel">
         <div class="section-label">↘ &nbsp; Money going out</div>
         <h2>Add an expense</h2>
+        {% if load_failed %}<div class="flash flash-error">Could not load expenses. Ask the hosting administrator to check database access and logs.</div>{% elif not categories %}<div class="flash flash-error">No expense categories found. Ask the database administrator to initialize expense categories.</div>{% endif %}
         <form method="post">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
             <div class="form-grid">
@@ -44,7 +45,7 @@
             <div class="form-total">
                 <div>
                     <small>Expenses this month</small>
-                    <strong>{{ totals.expense_total | cash }}</strong>
+                    <strong>{{ totals.expense_total | cash if totals else "Unavailable" }}</strong>
                 </div>
                 <button class="btn primary" type="submit" {% if not categories %}disabled{% endif %}>Save expense</button>
             </div>

@@ -38,7 +38,7 @@
             <th>Reorder at</th>
             <th>Supplier</th>
             <th>Status</th>
-            <th></th>
+            <th>Actions</th>
           </tr>
         </thead>
 
@@ -53,7 +53,13 @@
               <td>{{ item.reorder_level }} {{ item.unit }}</td>
               <td>{{ item.preferred_vendor or '—' }}</td>
               <td><span class="status {% if item.stock_status == 'LOW' %}is-low{% endif %}">{{ 'Low stock' if item.stock_status == 'LOW' else 'In stock' }}</span></td>
-              <td><a class="table-action" href="{{ url_for('workbench.purchases', item_id=item.item_id) }}">Restock</a></td>
+              <td><div class="record-actions">
+                <a class="btn small soft" href="{{ url_for('workbench.purchases', item_id=item.item_id) }}">Restock</a>
+                <a class="btn small soft" href="{{ url_for('workbench.correct_inventory', item_id=item.item_id) }}">Correct stock</a>
+                {% if item.quantity_on_hand > 0 %}
+                <a class="btn small" href="{{ url_for('workbench.use_inventory', item_id=item.item_id) }}">Record usage</a>
+                {% else %}<span class="muted-text">No stock to use</span>{% endif %}
+              </div></td>
             </tr>
 
           {% else %}
