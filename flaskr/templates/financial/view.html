@@ -5,7 +5,7 @@
   <div>
     <div class="crumb">Money &amp; reports / Financial records</div>
     <h1 class="page-title">Financial records</h1>
-    <p class="page-subtitle">Search revenue and expenses by date and category, with a full list of matching transactions.</p>
+    <p class="page-subtitle">Search revenue and expenses by date and category, and correct accidentally entered records.</p>
   </div>
   <div class="head-actions">
     <a class="btn soft" href="{{ url_for('workbench.reports') }}">Summary reports</a>
@@ -41,9 +41,10 @@
 </div>
 <section class="panel">
   <div class="head-row"><h2>Transaction history</h2><span class="muted-text">{{ start_date }} to {{ end_date }}</span></div>
+  <p class="helper">Edit or delete purchase-linked expenses through the purchase record so stock and financial totals stay consistent.</p>
   <div class="table-wrap">
     <table class="data-table">
-      <thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Source / description</th><th>Amount</th></tr></thead>
+      <thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Source / description</th><th>Amount</th><th>Actions</th></tr></thead>
       <tbody>
         {% for row in financial_entries %}
           <tr>
@@ -52,9 +53,19 @@
             <td>{{ row.category }}</td>
             <td>{{ row.description or '—' }}</td>
             <td class="{{ 'positive' if row.transaction_type == 'Revenue' else 'negative' }}"><strong>{{ row.amount | cash }}</strong></td>
+            <td>
+              {% if row.purchase_id is not none %}
+                <div class="record-actions"><a class="btn small soft" href="{{ url_for('workbench.change_purchase', purchase_id=row.purchase_id, action='edit') }}">Edit purchase</a><a class="btn small danger" href="{{ url_for('workbench.change_purchase', purchase_id=row.purchase_id, action='delete') }}">Delete purchase</a></div>
+              {% else %}
+                <div class="record-actions">
+                  <a class="btn small soft" href="{{ url_for('financial.change_record', kind=row.transaction_type|lower, record_id=row.transaction_id, action='edit', start_date=start_date, end_date=end_date, category=selected_category) }}">Edit</a>
+                  <a class="btn small danger" href="{{ url_for('financial.change_record', kind=row.transaction_type|lower, record_id=row.transaction_id, action='delete', start_date=start_date, end_date=end_date, category=selected_category) }}">Delete</a>
+                </div>
+              {% endif %}
+            </td>
           </tr>
         {% else %}
-          <tr><td colspan="5">No transactions found for these filters. Try a different date range or add records using Revenue / Expenses.</td></tr>
+          <tr><td colspan="6">No transactions found for these filters. Try a different date range or add records using Revenue / Expenses.</td></tr>
         {% endfor %}
       </tbody>
     </table>
