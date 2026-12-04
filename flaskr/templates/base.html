@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f5f8f6">
     <title>{% block title %}Restaurant Manager{% endblock %} | Restaurant Manager</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <script defer src="{{ url_for('static', filename='workbench.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='record-corrections-2') }}">
+    <script defer src="{{ url_for('static', filename='workbench.js', v='record-corrections-2') }}"></script>
 </head>
 <body class="{% if g.user %}workspace{% else %}guest-workspace{% endif %}">
     {% macro nav_link(endpoint, title, symbol) %}
@@ -29,6 +29,7 @@
                     <span class="nav-heading">Daily work</span>
                     {{ nav_link('dashboard.dashboard', 'Dashboard', '▦') }}
                     {{ nav_link('workbench.purchases', 'Purchase intake', '⇣') }}
+                    {{ nav_link('workbench.purchase_history', 'Purchase history', '≡') }}
                     {{ nav_link('workbench.inventory', 'Inventory', '▤') }}
                     {{ nav_link('workbench.suppliers', 'Suppliers', '♧') }}
                     <span class="nav-heading">Money &amp; reports</span>
@@ -52,6 +53,7 @@
             <div class="nav-heading">Daily work</div>
             {{ nav_link('dashboard.dashboard', 'Dashboard', '▦') }}
             {{ nav_link('workbench.purchases', 'Purchase intake', '⇣') }}
+            {{ nav_link('workbench.purchase_history', 'Purchase history', '≡') }}
             {{ nav_link('workbench.inventory', 'Inventory', '▤') }}
             {{ nav_link('workbench.suppliers', 'Suppliers', '♧') }}
             <div class="nav-heading spaced-heading">Money &amp; reports</div>
