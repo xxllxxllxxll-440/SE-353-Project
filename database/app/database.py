@@ -4,6 +4,9 @@ Cole's Flask/backend application will import this.
 It does not implement login, authorization, or a production-ready public API.
 """
 import os
+import re
+from contextlib import contextmanager
+from uuid import uuid4
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -150,6 +153,8 @@ def financial_transactions(start, end, category=None):
 
     sql = """SELECT * FROM (
             SELECT
+                revenue_id AS transaction_id,
+                NULL AS purchase_id,
                 revenue_date AS transaction_date,
                 'Revenue' AS transaction_type,
                 source AS category,
@@ -161,6 +166,8 @@ def financial_transactions(start, end, category=None):
             UNION ALL
 
             SELECT
+                e.expense_id AS transaction_id,
+                e.purchase_id,
                 e.expense_date AS transaction_date,
                 'Expense' AS transaction_type,
                 ec.name AS category,
@@ -179,7 +186,7 @@ def financial_transactions(start, end, category=None):
         sql += " WHERE category = %s"
         params.append(category)
 
-    sql += " ORDER BY transaction_date DESC"
+    sql += " ORDER BY transaction_date DESC, transaction_type, transaction_id DESC"
 
     return fetch_all(sql, tuple(params))
 
@@ -212,23 +219,8 @@ def record_purchase(vendor_id, invoice_number, purchase_date, lines, notes=""):
     A duplicate vendor/invoice fails and changes nothing (safe against retries).
     lines example: [{"item_id":1,"quantity":"5","unit_cost":"3.50"}].
     """
-    if not lines:
-        raise ValueError("A purchase needs at least one item")
-    invoice_number = str(invoice_number).strip()
-    if not invoice_number:
-        raise ValueError("Invoice/reference cannot be blank")
-    when = valid_date(purchase_date)
-    vendor_id = int(vendor_id)
-    normalized = []
-    seen = set()
-    for line in lines:
-        item_id = int(line["item_id"])
-        if item_id in seen:
-            raise ValueError("List each item only once per purchase")
-        seen.add(item_id)
-        qty, cost = positive_qty(line["quantity"]), money(line["unit_cost"])
-        normalized.append((item_id, qty, cost, (qty * cost).quantize(CENTS, rounding=ROUND_HALF_UP)))
-    total = sum((x[3] for x in normalized), Decimal("0.00"))
+    vendor_id, invoice_number, when, normalized, total, notes = _purchase_input(vendor_id, invoice_number, purchase_date, lines, notes)
+    seen = {line[0] for line in normalized}
     conn = get_connection()
     try:
         conn.start_transaction()
@@ -320,3 +312,293 @@ def record_revenue(revenue_date, source, amount, description="", external_refere
         raise
     finally:
         conn.close()
+
+
+@contextmanager
+def write_transaction():
+    """Commit related changes together, or roll them all back on failure."""
+    conn = get_connection()
+    try:
+        conn.start_transaction()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            yield cursor
+        finally:
+            cursor.close()
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _decimal_input(value, label, minimum):
+    """Validate exact cents/stock units and the DECIMAL(12,2) database range."""
+    try:
+        number = Decimal(str(value))
+        if (not number.is_finite() or number < minimum or
+                number > Decimal('9999999999.99') or number != number.quantize(CENTS)):
+            raise ValueError
+        return number.quantize(CENTS)
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError(f"{label} must be between {minimum} and 9999999999.99, with at most two decimal places.") from exc
+
+
+def _text_input(value, label, max_length, required=False):
+    value = str(value or '').strip()
+    if required and not value:
+        raise ValueError(f"{label} is required.")
+    if len(value) > max_length:
+        raise ValueError(f"{label} must be at most {max_length} characters.")
+    return value
+
+
+def inventory_item(item_id):
+    return fetch_one("""SELECT item_id, name, sku, unit, quantity_on_hand, reorder_level
+                        FROM inventory_items WHERE item_id=%s AND active=TRUE""", (item_id,))
+
+
+def record_inventory_usage(item_id, quantity, reason):
+    """Deduct stock and record the movement atomically, without adding an expense."""
+    qty = _decimal_input(quantity, 'Quantity used', CENTS)
+    reason = _text_input(reason, 'Reason', 255, required=True)
+    with write_transaction() as cursor:
+        cursor.execute("""SELECT quantity_on_hand FROM inventory_items
+                          WHERE item_id=%s AND active=TRUE FOR UPDATE""", (item_id,))
+        item = cursor.fetchone()
+        if item is None:
+            raise ValueError('Inventory item not found or inactive.')
+        if qty > item['quantity_on_hand']:
+            raise ValueError('Quantity used cannot exceed the stock on hand.')
+        cursor.execute("""UPDATE inventory_items SET quantity_on_hand=quantity_on_hand-%s
+                          WHERE item_id=%s AND active=TRUE""", (qty, item_id))
+        cursor.execute("""INSERT INTO inventory_transactions
+                          (item_id,purchase_id,movement_type,quantity_change,reason,source_key)
+                          VALUES (%s,NULL,'ADJUSTMENT',%s,%s,%s)""",
+                       (item_id, -qty, reason, f'USAGE:{uuid4().hex}'))
+        return item['quantity_on_hand'] - qty
+
+
+# Only fixed SQL is selected by type; never interpolate a user-supplied table name.
+_FINANCIAL_SELECT = {
+    'revenue': """SELECT revenue_id AS transaction_id, revenue_date AS transaction_date,
+                         source, amount, description, NULL AS purchase_id
+                  FROM revenue WHERE revenue_id=%s""",
+    'expense': """SELECT expense_id AS transaction_id, expense_date AS transaction_date,
+                         expense_category_id, amount, description, purchase_id
+                  FROM expenses WHERE expense_id=%s""",
+}
+
+
+def financial_record(kind, record_id):
+    if kind not in _FINANCIAL_SELECT:
+        raise ValueError('Unknown financial record type.')
+    return fetch_one(_FINANCIAL_SELECT[kind], (record_id,))
+
+
+def _lock_editable_record(cursor, kind, record_id):
+    if kind not in _FINANCIAL_SELECT:
+        raise ValueError('Unknown financial record type.')
+    cursor.execute(_FINANCIAL_SELECT[kind] + ' FOR UPDATE', (record_id,))
+    record = cursor.fetchone()
+    if record is None:
+        raise ValueError('Financial record no longer exists.')
+    if record['purchase_id'] is not None:
+        raise ValueError('Purchase-linked expenses cannot be changed independently of their inventory delivery.')
+    return record
+
+
+def update_financial_record(kind, record_id, transaction_date, amount, description='',
+                            source='', expense_category_id=None):
+    if kind not in _FINANCIAL_SELECT:
+        raise ValueError('Unknown financial record type.')
+    when = valid_date(transaction_date)
+    amount = _decimal_input(amount, 'Amount', Decimal('0.00'))
+    description = _text_input(description, 'Description', 255, required=(kind == 'expense'))
+    if kind == 'revenue':
+        source = _text_input(source, 'Revenue source', 100, required=True)
+    else:
+        try:
+            expense_category_id = int(expense_category_id)
+            if expense_category_id <= 0:
+                raise ValueError
+        except (ValueError, TypeError) as exc:
+            raise ValueError('Please choose a valid expense category.') from exc
+    with write_transaction() as cursor:
+        _lock_editable_record(cursor, kind, record_id)
+        if kind == 'revenue':
+            cursor.execute("""UPDATE revenue SET revenue_date=%s, source=%s, amount=%s,
+                              description=%s WHERE revenue_id=%s""",
+                           (when, source, amount, description, record_id))
+        else:
+            cursor.execute('SELECT expense_category_id FROM expense_categories WHERE expense_category_id=%s',
+                           (expense_category_id,))
+            if cursor.fetchone() is None:
+                raise ValueError('Please choose a valid expense category.')
+            cursor.execute("""UPDATE expenses SET expense_date=%s, expense_category_id=%s,
+                              amount=%s, description=%s WHERE expense_id=%s AND purchase_id IS NULL""",
+                           (when, expense_category_id, amount, description, record_id))
+
+
+def delete_financial_record(kind, record_id):
+    with write_transaction() as cursor:
+        _lock_editable_record(cursor, kind, record_id)
+        if kind == 'revenue':
+            cursor.execute('DELETE FROM revenue WHERE revenue_id=%s', (record_id,))
+        else:
+            cursor.execute('DELETE FROM expenses WHERE expense_id=%s AND purchase_id IS NULL', (record_id,))
+
+
+# Purchase corrections use the same precision and limits as purchase intake.
+def _purchase_input(vendor_id, invoice_number, purchase_date, lines, notes):
+    if not 1 <= len(lines) <= 20:
+        raise ValueError('Enter between 1 and 20 purchase lines.')
+    # Keep invoice identifiers as text so leading zeros are preserved.
+    if not isinstance(invoice_number, str) or re.fullmatch(r"[0-9]{4}", invoice_number) is None:
+        raise ValueError('Invoice number must contain exactly 4 digits (for example, 0123).')
+    invoice = invoice_number
+    notes = _text_input(notes, 'Notes', 255)
+    when = valid_date(purchase_date)
+    vendor_id = int(vendor_id)
+    normalized, seen = [], set()
+    for line in lines:
+        item_id = int(line['item_id'])
+        if item_id in seen:
+            raise ValueError('List each item only once per purchase.')
+        seen.add(item_id)
+        qty = _decimal_input(line['quantity'], 'Quantity', CENTS)
+        cost = _decimal_input(line['unit_cost'], 'Unit cost', Decimal('0'))
+        line_total = (qty * cost).quantize(CENTS, rounding=ROUND_HALF_UP)
+        _decimal_input(line_total, 'Line total', Decimal('0'))
+        normalized.append((item_id, qty, cost, line_total))
+    total = sum((x[3] for x in normalized), Decimal('0'))
+    _decimal_input(total, 'Invoice total', Decimal('0'))
+    return vendor_id, invoice, when, normalized, total, notes
+
+
+def purchase_history(start, end):
+    return fetch_all("""SELECT p.purchase_id,p.invoice_number,p.purchase_date,p.total_amount,
+                        v.name AS vendor_name FROM purchases p JOIN vendors v ON v.vendor_id=p.vendor_id
+                        WHERE p.purchase_date BETWEEN %s AND %s
+                        ORDER BY p.purchase_date DESC,p.purchase_id DESC""", (valid_date(start), valid_date(end)))
+
+
+def _purchase_lines(cursor, purchase_id):
+    cursor.execute("""SELECT item_id,quantity,unit_cost,line_total FROM purchase_items
+                      WHERE purchase_id=%s ORDER BY item_id""", (purchase_id,))
+    return cursor.fetchall()
+
+
+def _purchase_token(purchase, lines):
+    import hashlib
+    import json
+    values = [purchase[k] for k in ('purchase_id','vendor_id','invoice_number','purchase_date','total_amount','notes')]
+    values += [[row[k] for k in ('item_id','quantity','unit_cost','line_total')] for row in lines]
+    return hashlib.sha256(json.dumps(values, default=str).encode()).hexdigest()
+
+
+def purchase_details(purchase_id):
+    conn = get_connection()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        try:
+            cursor.execute('SELECT * FROM purchases WHERE purchase_id=%s', (purchase_id,))
+            purchase = cursor.fetchone()
+            if purchase is None:
+                return None
+            lines = _purchase_lines(cursor, purchase_id)
+            purchase['lines'] = lines
+            purchase['token'] = _purchase_token(purchase, lines)
+            return purchase
+        finally:
+            cursor.close()
+    finally:
+        conn.close()
+
+
+def correct_purchase(purchase_id, expected_token, *, replacement=None):
+    """Edit/delete a delivery, its expense, and stock in a single transaction.
+    Preserve movements; append a delta instead of rewriting historical usage.
+    """
+    new = _purchase_input(**replacement) if replacement is not None else None
+    with write_transaction() as cursor:
+        cursor.execute('SELECT * FROM purchases WHERE purchase_id=%s FOR UPDATE', (purchase_id,))
+        purchase = cursor.fetchone()
+        if purchase is None:
+            raise ValueError('Purchase no longer exists.')
+        old_lines = _purchase_lines(cursor, purchase_id)
+        if not expected_token or expected_token != _purchase_token(purchase, old_lines):
+            raise ValueError('This purchase has changed. Reload the record before correcting it.')
+        if not old_lines:
+            raise ValueError('This purchase has no item records. Check it in the database before correcting it.')
+        cursor.execute('SELECT expense_id FROM expenses WHERE purchase_id=%s FOR UPDATE', (purchase_id,))
+        expense = cursor.fetchone()
+        if expense is None:
+            raise ValueError('The linked expense is missing. Check this purchase in the database first.')
+        if new:
+            vendor, invoice, when, new_lines, total, notes = new
+            cursor.execute('SELECT vendor_id FROM vendors WHERE vendor_id=%s AND (active=TRUE OR vendor_id=%s)', (vendor,purchase['vendor_id']))
+            if cursor.fetchone() is None:
+                raise ValueError('Supplier not found or inactive.')
+        else:
+            new_lines = []
+        old = {r['item_id']: Decimal(str(r['quantity'])) for r in old_lines}
+        updated = {r[0]: r[1] for r in new_lines}
+        affected = sorted(old.keys() | updated.keys())
+        deltas = {}
+        for item_id in affected:
+            cursor.execute('SELECT quantity_on_hand,active FROM inventory_items WHERE item_id=%s FOR UPDATE', (item_id,))
+            item = cursor.fetchone()
+            if item is None or (item_id not in old and not item['active']):
+                raise ValueError(f'Inventory item {item_id} is unavailable.')
+            delta = updated.get(item_id, Decimal('0')) - old.get(item_id, Decimal('0'))
+            remaining = Decimal(str(item['quantity_on_hand'])) + delta
+            if remaining < 0:
+                raise ValueError(f'Correction would make item {item_id} stock negative. Reconcile the actual stock before correcting the purchase.')
+            _decimal_input(remaining, 'Remaining stock', Decimal('0'))
+            deltas[item_id] = delta
+        if new:
+            cursor.execute('UPDATE purchases SET vendor_id=%s,invoice_number=%s,purchase_date=%s,total_amount=%s,notes=%s WHERE purchase_id=%s', (vendor,invoice,when,total,notes,purchase_id))
+            cursor.execute('UPDATE expenses SET expense_date=%s,amount=%s,description=%s WHERE purchase_id=%s', (when,total,f'Vendor purchase {invoice}',purchase_id))
+        else:
+            # Keep original movement history but remove the FK before deleting the purchase.
+            cursor.execute('UPDATE inventory_transactions SET purchase_id=NULL WHERE purchase_id=%s', (purchase_id,))
+            cursor.execute('DELETE FROM expenses WHERE purchase_id=%s', (purchase_id,))
+        cursor.execute('DELETE FROM purchase_items WHERE purchase_id=%s', (purchase_id,))
+        for item_id,qty,cost,line_total in new_lines:
+            cursor.execute('INSERT INTO purchase_items (purchase_id,item_id,quantity,unit_cost,line_total) VALUES (%s,%s,%s,%s,%s)', (purchase_id,item_id,qty,cost,line_total))
+        for item_id,delta in deltas.items():
+            if delta:
+                cursor.execute('UPDATE inventory_items SET quantity_on_hand=quantity_on_hand+%s WHERE item_id=%s', (delta,item_id))
+                cursor.execute("""INSERT INTO inventory_transactions (item_id,purchase_id,movement_type,quantity_change,reason,source_key)
+                              VALUES (%s,%s,'ADJUSTMENT',%s,%s,%s)""", (item_id,purchase_id if new else None,delta,f'Purchase {purchase_id} {"corrected" if new else "deleted"}',f'CORRECTION:{uuid4().hex}'))
+        if not new:
+            cursor.execute('DELETE FROM purchases WHERE purchase_id=%s', (purchase_id,))
+        # Keep the estimated cost aligned with the last recorded remaining delivery.
+        # If none remains, preserve the existing estimate (no earlier cost is known).
+        for item_id in affected:
+            cursor.execute('SELECT unit_cost FROM purchase_items WHERE item_id=%s ORDER BY purchase_id DESC LIMIT 1 FOR UPDATE', (item_id,))
+            latest = cursor.fetchone()
+            if latest is not None:
+                cursor.execute('UPDATE inventory_items SET estimated_unit_cost=%s WHERE item_id=%s', (latest['unit_cost'],item_id))
+
+
+def correct_stock(item_id, quantity, expected_quantity, reason):
+    target = _decimal_input(quantity, 'Actual quantity', Decimal('0'))
+    expected = _decimal_input(expected_quantity, 'Previous stock', Decimal('0'))
+    reason = _text_input(reason, 'Reason', 255, required=True)
+    with write_transaction() as cursor:
+        cursor.execute('SELECT quantity_on_hand FROM inventory_items WHERE item_id=%s AND active=TRUE FOR UPDATE', (item_id,))
+        item = cursor.fetchone()
+        if item is None:
+            raise ValueError('Inventory item not found or inactive.')
+        current = Decimal(str(item['quantity_on_hand']))
+        if current != expected:
+            raise ValueError('Stock has changed. Reload and check the current quantity before correcting it.')
+        delta = target-current
+        if delta:
+            cursor.execute('UPDATE inventory_items SET quantity_on_hand=%s WHERE item_id=%s', (target,item_id))
+            cursor.execute("""INSERT INTO inventory_transactions (item_id,purchase_id,movement_type,quantity_change,reason,source_key)
+                              VALUES (%s,NULL,'ADJUSTMENT',%s,%s,%s)""", (item_id,delta,reason,f'STOCK:{uuid4().hex}'))
+        return target
