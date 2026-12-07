@@ -22,6 +22,7 @@ CENTS = Decimal("0.01")
 
 
 def money(value):
+    """Convert an amount to a non-negative, two-decimal Decimal."""
     try:
         x = Decimal(str(value)).quantize(CENTS, rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError, TypeError) as exc:
@@ -32,6 +33,7 @@ def money(value):
 
 
 def positive_qty(value):
+    """Convert a positive quantity to a two-decimal Decimal."""
     try:
         x = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError, TypeError) as exc:
@@ -42,6 +44,7 @@ def positive_qty(value):
 
 
 def valid_date(value):
+    """Return a date or ISO date string in canonical YYYY-MM-DD format."""
     if isinstance(value, date):
         return value.isoformat()
     return date.fromisoformat(str(value)).isoformat()
@@ -88,6 +91,7 @@ def close_db(e=None):
         db.close()
 
 def fetch_all(sql, params=()):
+    """Execute a query and return every matching row as a dictionary."""
     conn = get_connection()
     try:
         cursor = conn.cursor(dictionary=True)
@@ -101,15 +105,18 @@ def fetch_all(sql, params=()):
 
 
 def fetch_one(sql, params=()):
+    """Execute a query and return the first row, or None when no rows match."""
     rows = fetch_all(sql, params)
     return rows[0] if rows else None
 
 
 def connection_check():
+    """Report the active database and MySQL server version."""
     return fetch_one("SELECT DATABASE() AS database_name, VERSION() AS mysql_version")
 
 
 def inventory():
+    """Return active inventory items with category, vendor, and stock status."""
     return fetch_all("""SELECT i.item_id, i.sku, i.name, c.name AS category,
                             v.name AS preferred_vendor, i.unit, i.quantity_on_hand,
                             i.reorder_level, i.estimated_unit_cost,
@@ -122,14 +129,17 @@ def inventory():
 
 
 def low_stock():
+    """Return inventory items that are at or below their reorder level."""
     return fetch_all("SELECT * FROM vw_low_stock ORDER BY item_name")
 
 
 def vendors():
+    """Return active vendors ordered by name."""
     return fetch_all("SELECT vendor_id, name, phone, email FROM vendors WHERE active=TRUE ORDER BY name")
 
 
 def financial_report(start, end):
+    """Summarize revenue, expenses, and net result for a date range."""
     start, end = valid_date(start), valid_date(end)
     if start > end:
         raise ValueError("Start date must not be after end date")
@@ -146,6 +156,7 @@ def financial_report(start, end):
 
 
 def financial_transactions(start, end, category=None):
+    """Return combined revenue and expense transactions, optionally filtered by category."""
     start, end = valid_date(start), valid_date(end)
 
     if start > end:
@@ -192,6 +203,7 @@ def financial_transactions(start, end, category=None):
 
 # Pulls financial categories for selections.
 def financial_categories():
+    """Return revenue sources and expense category names for report filters."""
     return fetch_all("""SELECT category FROM (
             SELECT name AS category
             FROM expense_categories
@@ -205,6 +217,7 @@ def financial_categories():
 
 
 def dashboard(start, end):
+    """Combine date-range financial totals with inventory and vendor counts."""
     totals = financial_report(start, end)
     counts = fetch_one("""SELECT
         (SELECT COUNT(*) FROM inventory_items WHERE active=TRUE) AS inventory_count,
@@ -271,6 +284,7 @@ def record_purchase(vendor_id, invoice_number, purchase_date, lines, notes=""):
 
 
 def record_expense(expense_category_id, expense_date, amount, description):
+    """Create a standalone expense and return its new expense ID."""
     if not str(description).strip():
         raise ValueError("Expense description is required")
     conn = get_connection()
@@ -293,6 +307,7 @@ def record_expense(expense_category_id, expense_date, amount, description):
 
 
 def record_revenue(revenue_date, source, amount, description="", external_reference=None):
+    """Create a revenue record and return its new revenue ID."""
     if not str(source).strip():
         raise ValueError("Revenue source is required")
     conn = get_connection()
@@ -346,6 +361,7 @@ def _decimal_input(value, label, minimum):
 
 
 def _text_input(value, label, max_length, required=False):
+    """Normalize required text input and enforce a maximum character length."""
     value = str(value or '').strip()
     if required and not value:
         raise ValueError(f"{label} is required.")
@@ -355,6 +371,7 @@ def _text_input(value, label, max_length, required=False):
 
 
 def inventory_item(item_id):
+    """Return one active inventory item, or None when it does not exist."""
     return fetch_one("""SELECT item_id, name, sku, unit, quantity_on_hand, reorder_level
                         FROM inventory_items WHERE item_id=%s AND active=TRUE""", (item_id,))
 
@@ -392,12 +409,14 @@ _FINANCIAL_SELECT = {
 
 
 def financial_record(kind, record_id):
+    """Return one revenue or expense record by its record type and ID."""
     if kind not in _FINANCIAL_SELECT:
         raise ValueError('Unknown financial record type.')
     return fetch_one(_FINANCIAL_SELECT[kind], (record_id,))
 
 
 def _lock_editable_record(cursor, kind, record_id):
+    """Lock and fetch a standalone financial record, rejecting purchase-linked expenses."""
     if kind not in _FINANCIAL_SELECT:
         raise ValueError('Unknown financial record type.')
     cursor.execute(_FINANCIAL_SELECT[kind] + ' FOR UPDATE', (record_id,))
@@ -411,6 +430,7 @@ def _lock_editable_record(cursor, kind, record_id):
 
 def update_financial_record(kind, record_id, transaction_date, amount, description='',
                             source='', expense_category_id=None):
+    """Update a standalone revenue or expense record in one transaction."""
     if kind not in _FINANCIAL_SELECT:
         raise ValueError('Unknown financial record type.')
     when = valid_date(transaction_date)
@@ -442,6 +462,7 @@ def update_financial_record(kind, record_id, transaction_date, amount, descripti
 
 
 def delete_financial_record(kind, record_id):
+    """Delete a standalone revenue or expense record in one transaction."""
     with write_transaction() as cursor:
         _lock_editable_record(cursor, kind, record_id)
         if kind == 'revenue':
@@ -452,6 +473,7 @@ def delete_financial_record(kind, record_id):
 
 # Purchase corrections use the same precision and limits as purchase intake.
 def _purchase_input(vendor_id, invoice_number, purchase_date, lines, notes):
+    """Validate and normalize purchase header and line input."""
     if not 1 <= len(lines) <= 20:
         raise ValueError('Enter between 1 and 20 purchase lines.')
     # Keep invoice identifiers as text so leading zeros are preserved.
@@ -478,6 +500,7 @@ def _purchase_input(vendor_id, invoice_number, purchase_date, lines, notes):
 
 
 def purchase_history(start, end):
+    """Return purchases in a date range with their vendor names."""
     return fetch_all("""SELECT p.purchase_id,p.invoice_number,p.purchase_date,p.total_amount,
                         v.name AS vendor_name FROM purchases p JOIN vendors v ON v.vendor_id=p.vendor_id
                         WHERE p.purchase_date BETWEEN %s AND %s
@@ -485,12 +508,14 @@ def purchase_history(start, end):
 
 
 def _purchase_lines(cursor, purchase_id):
+    """Load all purchase lines for a purchase, ordered by item ID."""
     cursor.execute("""SELECT item_id,quantity,unit_cost,line_total FROM purchase_items
                       WHERE purchase_id=%s ORDER BY item_id""", (purchase_id,))
     return cursor.fetchall()
 
 
 def _purchase_token(purchase, lines):
+    """Create a stable hash of a purchase and its lines for optimistic edit checks."""
     import hashlib
     import json
     values = [purchase[k] for k in ('purchase_id','vendor_id','invoice_number','purchase_date','total_amount','notes')]
@@ -499,6 +524,7 @@ def _purchase_token(purchase, lines):
 
 
 def purchase_details(purchase_id):
+    """Return a purchase with its lines and change-detection token."""
     conn = get_connection()
     try:
         cursor = conn.cursor(dictionary=True)
@@ -585,6 +611,7 @@ def correct_purchase(purchase_id, expected_token, *, replacement=None):
 
 
 def correct_stock(item_id, quantity, expected_quantity, reason):
+    """Set actual stock while verifying the previously observed quantity and recording the delta."""
     target = _decimal_input(quantity, 'Actual quantity', Decimal('0'))
     expected = _decimal_input(expected_quantity, 'Previous stock', Decimal('0'))
     reason = _text_input(reason, 'Reason', 255, required=True)
