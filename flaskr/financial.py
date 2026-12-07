@@ -19,6 +19,7 @@ bp = Blueprint('financial', __name__, url_prefix='/financial')
 @bp.route('/view', methods=['GET'])
 @login_required
 def view():
+    # Default date window is month-to-date.
     today = date.today()
     start_date = today.replace(day=1)
     end_date = today
@@ -26,10 +27,12 @@ def view():
     error = None
     categories = []
     entries = []
+    # Use Decimal for exact currency arithmetic.
     totals = {'revenue_total': Decimal('0.00'),
               'expense_total': Decimal('0.00'),
               'net_result': Decimal('0.00')}
 
+    # Parse and validate optional ISO date filters from query parameters.
     try:
         if request.args.get('start_date'):
             start_date = date.fromisoformat(request.args['start_date'])
@@ -41,6 +44,7 @@ def view():
         error = 'Please choose a valid date range.'
         start_date, end_date = today.replace(day=1), today
 
+    # Load categories, validate selected category, fetch transactions, and compute summary totals.
     try:
         categories = database.financial_categories()
         allowed_categories = {row['category'] for row in categories}
@@ -82,9 +86,12 @@ def _history_url():
 @bp.route('/<kind>/<int:record_id>/<action>', methods=['GET', 'POST'])
 @login_required
 def change_record(kind, record_id, action):
+    # Only allow editing or deleting revenue or expense records.
     if kind not in ('revenue', 'expense') or action not in ('edit', 'delete'):
         abort(404)
     back_url = _history_url()
+
+    # Handle form submissions for editing or deleting a financial record.
     if request.method == 'POST':
         check_csrf()
         try:
@@ -95,6 +102,7 @@ def change_record(kind, record_id, action):
                     source=request.form.get('source', ''),
                     expense_category_id=request.form.get('expense_category_id'))
             else:
+                # Require explicit confirmation checkbox value before deleting.
                 if request.form.get('confirm_delete') != 'yes':
                     raise ValueError('Please confirm that you want to delete this record.')
                 database.delete_financial_record(kind, record_id)
@@ -106,11 +114,14 @@ def change_record(kind, record_id, action):
         else:
             flash('Financial record updated.' if action == 'edit' else 'Financial record deleted.', 'success')
             return redirect(back_url)
+
+    # Fetch current record details for rendering the edit/delete form (or redirect if linked to a purchase).
     try:
         record = database.financial_record(kind, record_id)
         if record is None:
             flash('Financial record no longer exists.', 'error')
             return redirect(back_url)
+        # Purchase-linked expenses are managed through purchase correction so inventory stays in sync.
         if record['purchase_id'] is not None:
             return redirect(url_for('workbench.change_purchase', purchase_id=record['purchase_id'], action=action))
         categories = (database.fetch_all('SELECT expense_category_id, name FROM expense_categories ORDER BY name')

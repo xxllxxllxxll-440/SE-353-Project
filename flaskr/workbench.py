@@ -14,6 +14,7 @@ bp = Blueprint("workbench", __name__)
 
 
 def this_month():
+    # Return (first_day_of_current_month, today).
     today = date.today()
     return today.replace(day=1), today
 
@@ -29,6 +30,7 @@ def recent_activity(limit=10):
 
 
 def categories():
+    # Fetch available expense categories in alphabetical order.
     return database.fetch_all(
         "SELECT expense_category_id, name FROM expense_categories ORDER BY name"
     )
@@ -45,10 +47,13 @@ def inventory():
     items = database.inventory()
     term = request.args.get("q", "").strip().lower()
     low_only = request.args.get("low") == "1"
+
+    # Filter by search query across key item/vendor fields if provided.
     if term:
         items = [item for item in items if term in " ".join(
             str(item.get(k) or "") for k in ("name", "sku", "category", "preferred_vendor")
         ).lower()]
+    # Filter to only items flagged as low stock when requested.
     if low_only:
         items = [item for item in items if item["stock_status"] == "LOW"]
     return render_template("workbench/inventory.html", items=items,
@@ -58,6 +63,7 @@ def inventory():
 @bp.route("/inventory/<int:item_id>/use", methods=("GET", "POST"))
 @login_required
 def use_inventory(item_id):
+    # Record stock consumption when the form is submitted via POST.
     if request.method == "POST":
         check_csrf()
         try:
@@ -71,6 +77,8 @@ def use_inventory(item_id):
         else:
             flash("Inventory usage recorded. Stock on hand has been updated.", "success")
             return redirect(url_for("workbench.inventory"))
+
+    # Load item details for the usage form.
     try:
         item = database.inventory_item(item_id)
     except (DatabaseError, RuntimeError):
@@ -86,6 +94,7 @@ def use_inventory(item_id):
 @bp.route("/suppliers")
 @login_required
 def suppliers():
+    # Display supplier/vendor directory with graceful handling on database errors.
     try:
         return render_template("workbench/suppliers.html", suppliers=database.vendors(), load_failed=False)
     except (DatabaseError, RuntimeError):
@@ -96,6 +105,7 @@ def suppliers():
 @bp.route("/purchases", methods=("GET", "POST"))
 @login_required
 def purchases():
+    # Record a new multi-line purchase (updates inventory and expenses atomically in DB helper).
     if request.method == "POST":
         check_csrf()
         try:
@@ -115,6 +125,7 @@ def purchases():
 @bp.route("/revenue", methods=("GET", "POST"))
 @login_required
 def revenue():
+    # Record a revenue entry on POST.
     if request.method == "POST":
         check_csrf()
         try:
@@ -129,6 +140,8 @@ def revenue():
         else:
             flash("Revenue saved successfully.", "success")
             return redirect(url_for("workbench.revenue"))
+
+    # Show current-month financial summary and recent activity on the revenue screen.
     start, end = this_month()
     totals = database.financial_report(start, end)
     return render_template("workbench/revenue.html", totals=totals,
@@ -138,6 +151,7 @@ def revenue():
 @bp.route("/expenses", methods=("GET", "POST"))
 @login_required
 def expenses():
+    # Record an expense entry on POST.
     if request.method == "POST":
         check_csrf()
         try:
@@ -155,6 +169,8 @@ def expenses():
         else:
             flash("Expense saved successfully.", "success")
             return redirect(url_for("workbench.expenses"))
+
+    # Load current-month totals and expense categories for the form.
     start, end = this_month()
     try:
         totals = database.financial_report(start, end)
@@ -168,6 +184,7 @@ def expenses():
 @bp.route("/reports")
 @login_required
 def reports():
+    # Default to current month unless valid start/end query dates are supplied.
     start, end = this_month()
     raw_start = request.args.get("start", "")
     raw_end = request.args.get("end", "")
@@ -187,6 +204,7 @@ def reports():
 
 
 def purchase_form():
+    # Extract parallel lists of item IDs, quantities, and unit costs from submitted form data.
     item_ids = request.form.getlist('item_id')
     qtys = request.form.getlist('quantity')
     costs = request.form.getlist('unit_cost')
@@ -221,8 +239,11 @@ def purchase_history():
 @login_required
 def change_purchase(purchase_id, action):
     from flask import abort
+    # Restrict actions to editing or deleting an existing purchase.
     if action not in ('edit','delete'):
         abort(404)
+
+    # Apply purchase replacement (edit) or reversal (delete) on POST.
     if request.method == 'POST':
         check_csrf()
         try:
@@ -237,6 +258,8 @@ def change_purchase(purchase_id, action):
         else:
             flash('Purchase, stock and linked expense updated together.' if action=='edit' else 'Purchase deleted and its stock and expense reversed.','success')
             return redirect(url_for('workbench.purchase_history'))
+
+    # Load purchase details; include inactive vendors/items if already referenced by this purchase.
     try:
         purchase = database.purchase_details(purchase_id)
         if not purchase:
@@ -256,6 +279,7 @@ def change_purchase(purchase_id, action):
 @bp.route('/inventory/<int:item_id>/correct', methods=['GET','POST'])
 @login_required
 def correct_inventory(item_id):
+    # Adjust on-hand stock count without modifying financial/expense records.
     if request.method == 'POST':
         check_csrf()
         try:
@@ -268,6 +292,8 @@ def correct_inventory(item_id):
         else:
             flash('Stock corrected. Financial records are unchanged.','success')
             return redirect(url_for('workbench.inventory'))
+
+    # Load inventory item for the stock correction form.
     item = database.inventory_item(item_id)
     if not item:
         flash('Inventory item not found.','error')
