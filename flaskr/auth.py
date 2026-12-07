@@ -1,4 +1,3 @@
-
 # For authentication
 
 import functools
@@ -23,6 +22,7 @@ bp = Blueprint('auth', __name__, url_prefix='/auth')
 def register():
     # Submits the data with POST
     if request.method == 'POST':
+        # Enforce CSRF protection before processing registration data.
         check_csrf()
 
         username = request.form['username']
@@ -41,7 +41,7 @@ def register():
         # If registration code is unavailable
         if not expected_code:
             error = 'Registration is currently unavailable.'
-        # Checks if code matches
+        # Checks if code matches using constant-time comparison
         elif not secrets.compare_digest(registration_code, expected_code):
             error = 'Invalid registration code.'
 
@@ -57,13 +57,14 @@ def register():
             cursor = conn.cursor()
 
             try:
+                # Hash the plaintext password before storing in the database.
                 cursor.execute(
                     "INSERT INTO users (username, password_hash) VALUES (%s, %s)",
                     (username, generate_password_hash(password)),
                 )
                 conn.commit()
 
-            # Occurs if user already exists
+            # Occurs if user already exists (unique constraint violation)
             except database.mysql.connector.IntegrityError:
                 conn.rollback()
                 error = f"User {username} is already registered."
@@ -94,7 +95,7 @@ def login():
         conn = database.get_db()
         error = None
 
-        # Find user
+        # Find user by username
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
             'SELECT * FROM users WHERE username = %s',
@@ -107,13 +108,13 @@ def login():
         if user is None:
             error = 'Incorrect username.'
 
-        # Incorrect password
+        # Incorrect password (verifies against stored hash)
         elif not check_password_hash(user['password_hash'], password):
             error = 'Incorrect password.'
 
-        # Login, store user_id
+        # Login, store user_id in session
         if error is None:
-            # Stores in cookie in browser
+            # Clear prior session state (mitigates session fixation) before setting user_id.
             session.clear()
             session['user_id'] = user['id']
             return redirect(url_for('dashboard.dashboard'))
@@ -128,14 +129,14 @@ def login():
 # Runs before view function
 @bp.before_app_request
 def load_logged_in_user():
-    # Pulls cookie with user info
+    # Pulls user_id from session cookie
     user_id = session.get('user_id')
 
     if user_id is None:
-        # Sets if user is none
+        # Sets if user is not logged in
         g.user = None
     else:
-        # Verifies that user exists in server
+        # Verifies that user still exists on server
         conn = database.get_db()
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
@@ -149,13 +150,13 @@ def load_logged_in_user():
 # Logout view at /auth/logout
 @bp.route('/logout')
 def logout():
-    # Clears cookies
+    # Clears session data/cookies
     session.clear()
 
     # Redirects to the dashboard of the website
     return redirect(url_for('dashboard.dashboard'))
 
-# Decorator checks if user is logged in before access website
+# Decorator checks if user is logged in before accessing a view
 def login_required(view):
     @functools.wraps(view)
     def wrapped_view(**kwargs):

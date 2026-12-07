@@ -1,0 +1,71 @@
+{# Purchase deletion confirmation view. #}
+{% extends 'base.html' %}
+{% block title %}Delete purchase{% endblock %}
+{% block content %}
+{# Main page content #}
+
+<div class="page-top">
+    <div>
+        <div class="crumb">
+            Daily work / Purchase history
+        </div>
+        <h1 class="page-title">
+            Delete purchase
+        </h1>
+        <p class="page-subtitle">
+            Reverse an incorrectly recorded delivery.
+        </p>
+    </div>
+</div>
+
+<section class="panel">
+    <h2>
+        Invoice {{ purchase.invoice_number }}
+    </h2>
+    <p>
+        {{ purchase.purchase_date }} · {{ purchase.total_amount | cash }}
+    </p>
+    <p class="helper">
+        Deleting this purchase removes its linked expense and reverses the recorded stock increase. If any stock would become negative, the deletion will be blocked. This cannot be undone.
+    </p>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>
+                        Item ID
+                    </th>
+                    <th>
+                        Quantity to reverse
+                    </th>
+                    <th>
+                        Unit cost
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for line in purchase.lines %}
+                <tr>
+                    <td>
+                        {{ line.item_id }}
+                    </td>
+                    <td>
+                        {{ line.quantity }}
+                    </td>
+                    <td>
+                        {{ line.unit_cost | cash }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ purchase.token }}"><label class="check-option"><input type="checkbox" name="confirm_delete" value="yes" required> I confirm this purchase was recorded incorrectly and should be deleted.</label>
+        <div class="correction-footer">
+            <button class="btn danger" type="submit">Delete purchase</button><a class="btn soft" href="{{ url_for('workbench.purchase_history') }}">Cancel</a>
+        </div>
+    </form>
+</section>
+
+{% endblock %}

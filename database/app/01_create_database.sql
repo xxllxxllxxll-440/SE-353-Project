@@ -6,12 +6,14 @@ CREATE DATABASE IF NOT EXISTS restaurant_project
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE restaurant_project;
 
+-- Stores the categories used to organize inventory items.
 CREATE TABLE IF NOT EXISTS inventory_categories (
     category_id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL UNIQUE,
     description VARCHAR(255)
 ) ENGINE=InnoDB;
 
+-- Stores restaurant suppliers and whether each vendor is currently active.
 CREATE TABLE IF NOT EXISTS vendors (
     vendor_id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(150) NOT NULL UNIQUE,
@@ -21,6 +23,7 @@ CREATE TABLE IF NOT EXISTS vendors (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
+-- Stores inventory items, stock levels, reorder points, and preferred vendors.
 CREATE TABLE IF NOT EXISTS inventory_items (
     item_id INT AUTO_INCREMENT PRIMARY KEY,
     sku VARCHAR(40) NOT NULL UNIQUE,
@@ -44,6 +47,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     INDEX idx_item_vendor (preferred_vendor_id)
 ) ENGINE=InnoDB;
 
+-- Records supplier invoices and the overall purchase information.
 CREATE TABLE IF NOT EXISTS purchases (
     purchase_id INT AUTO_INCREMENT PRIMARY KEY,
     vendor_id INT NOT NULL,
@@ -59,6 +63,7 @@ CREATE TABLE IF NOT EXISTS purchases (
     INDEX idx_purchase_date (purchase_date)
 ) ENGINE=InnoDB;
 
+-- Links each purchase to the inventory items and quantities included in it.
 CREATE TABLE IF NOT EXISTS purchase_items (
     purchase_item_id INT AUTO_INCREMENT PRIMARY KEY,
     purchase_id INT NOT NULL,
@@ -76,6 +81,7 @@ CREATE TABLE IF NOT EXISTS purchase_items (
     CONSTRAINT ck_line_total CHECK (line_total >= 0)
 ) ENGINE=InnoDB;
 
+-- Records stock changes from initial setup, purchases, or manual adjustments.
 CREATE TABLE IF NOT EXISTS inventory_transactions (
     inventory_transaction_id INT AUTO_INCREMENT PRIMARY KEY,
     item_id INT NOT NULL,
@@ -95,11 +101,13 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     INDEX idx_movements_item_time (item_id, created_at)
 ) ENGINE=InnoDB;
 
+-- Stores categories used to classify non-inventory expenses.
 CREATE TABLE IF NOT EXISTS expense_categories (
     expense_category_id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL UNIQUE
 ) ENGINE=InnoDB;
 
+-- Records operating expenses, optionally associated with a purchase.
 CREATE TABLE IF NOT EXISTS expenses (
     expense_id INT AUTO_INCREMENT PRIMARY KEY,
     expense_category_id INT NOT NULL,
@@ -118,6 +126,7 @@ CREATE TABLE IF NOT EXISTS expenses (
     INDEX idx_expense_date (expense_date)
 ) ENGINE=InnoDB;
 
+-- Records revenue received by the restaurant.
 CREATE TABLE IF NOT EXISTS revenue (
     revenue_id INT AUTO_INCREMENT PRIMARY KEY,
     revenue_date DATE NOT NULL,
@@ -130,7 +139,7 @@ CREATE TABLE IF NOT EXISTS revenue (
     INDEX idx_revenue_date (revenue_date)
 ) ENGINE=InnoDB;
 
-
+-- Stores application login accounts and their password hashes.
 CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(100) NOT NULL UNIQUE,
@@ -138,6 +147,7 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
+-- Lists active inventory items that have reached or fallen below their reorder level.
 CREATE OR REPLACE VIEW vw_low_stock AS
 SELECT i.item_id, i.sku, i.name AS item_name,
        i.quantity_on_hand, i.reorder_level, i.unit,
@@ -147,6 +157,7 @@ JOIN inventory_categories c ON c.category_id = i.category_id
 LEFT JOIN vendors v ON v.vendor_id = i.preferred_vendor_id
 WHERE i.active = TRUE AND i.quantity_on_hand <= i.reorder_level;
 
+-- Combines revenue and expense records into a common activity format for reporting.
 CREATE OR REPLACE VIEW vw_financial_activity AS
 SELECT revenue_date AS activity_date, 'REVENUE' AS activity_type,
        amount, source AS description

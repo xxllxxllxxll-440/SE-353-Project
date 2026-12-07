@@ -63,9 +63,9 @@ class DatabaseLogicTests(unittest.TestCase):
     def test_bad_lines_do_not_connect(self):
         with patch.object(database, 'get_connection') as c:
             with self.assertRaises(ValueError):
-                database.record_purchase(1, 'ABC', '2026-10-12', [])
+                database.record_purchase(1, '1234', '2026-10-12', [])
             with self.assertRaises(ValueError):
-                database.record_purchase(1, 'ABC', '2026-10-12', [
+                database.record_purchase(1, '1234', '2026-10-12', [
                     {'item_id': 1, 'quantity': '1', 'unit_cost': 2},
                     {'item_id': 1, 'quantity': '2', 'unit_cost': 2}])
             c.assert_not_called()
@@ -73,7 +73,7 @@ class DatabaseLogicTests(unittest.TestCase):
     def test_success_commits_purchase_stock_and_expense(self):
         fake = FakeConnection()
         with patch.object(database, 'get_connection', return_value=fake):
-            result = database.record_purchase(1, 'INV-123', '2026-10-12', [
+            result = database.record_purchase(1, '0123', '2026-10-12', [
                 {'item_id': 1, 'quantity': '5', 'unit_cost': '3.50'}])
         self.assertTrue(fake.started)
         self.assertTrue(fake.committed)
@@ -91,7 +91,7 @@ class DatabaseLogicTests(unittest.TestCase):
         fake = FakeConnection(fail=True)
         with patch.object(database, 'get_connection', return_value=fake):
             with self.assertRaises(RuntimeError):
-                database.record_purchase(1, 'DUPLICATE', '2026-10-12', [
+                database.record_purchase(1, '1234', '2026-10-12', [
                     {'item_id': 1, 'quantity': '5', 'unit_cost': '3.50'}])
         self.assertTrue(fake.rolled_back)
         self.assertFalse(fake.committed)
