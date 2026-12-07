@@ -1,9 +1,86 @@
+{# Purchase history filters and transaction table. #}
 {% extends 'base.html' %}
 {% block title %}Purchase history{% endblock %}
 {% block content %}
-<div class="page-top"><div><div class="crumb">Daily work / Purchase intake</div><h1 class="page-title">Purchase history</h1><p class="page-subtitle">Find deliveries and correct accidental entries.</p></div><div class="head-actions"><a class="btn primary" href="{{ url_for('workbench.purchases') }}">+ Record purchase</a></div></div>
-<section class="panel"><form class="report-filter-form" method="get"><label class="field">From<input type="date" name="start" value="{{ start }}" required></label><label class="field">To<input type="date" name="end" value="{{ end }}" required></label><button class="btn primary">Search</button></form></section>
-<section class="panel"><div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Total</th><th>Actions</th></tr></thead><tbody>
-{% for row in records %}<tr><td>{{ row.purchase_date }}</td><td>{{ row.vendor_name }}</td><td>{{ row.invoice_number }}</td><td>{{ row.total_amount | cash }}</td><td><div class="record-actions"><a class="btn small soft" href="{{ url_for('workbench.change_purchase', purchase_id=row.purchase_id, action='edit') }}">Edit</a><a class="btn small" href="{{ url_for('workbench.change_purchase', purchase_id=row.purchase_id, action='delete') }}">Delete</a></div></td></tr>{% else %}<tr><td colspan="5">No purchases found in this date range.</td></tr>{% endfor %}
-</tbody></table></div></section>
+{# Main page content #}
+
+<div class="page-top">
+    <div>
+        <div class="crumb">
+            Daily work / Purchase intake
+        </div>
+        <h1 class="page-title">
+            Purchase history
+        </h1>
+        <p class="page-subtitle">
+            Find deliveries and correct accidental entries.
+        </p>
+    </div>
+    <div class="head-actions">
+        <a class="btn primary" href="{{ url_for('workbench.purchases') }}">+ Record purchase</a>
+    </div>
+</div>
+
+<section class="panel">
+    <form class="report-filter-form" method="get">
+        <label class="field">From<input type="date" name="start" value="{{ start }}" required></label><label class="field">To<input type="date" name="end" value="{{ end }}" required></label><button class="btn primary">Search</button>
+    </form>
+</section>
+
+<section class="panel">
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>
+                        Date
+                    </th>
+                    <th>
+                        Supplier
+                    </th>
+                    <th>
+                        Invoice
+                    </th>
+                    <th>
+                        Total
+                    </th>
+                    <th>
+                        Actions
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                
+{% for row in records %}
+                <tr>
+                    <td>
+                        {{ row.purchase_date }}
+                    </td>
+                    <td>
+                        {{ row.vendor_name }}
+                    </td>
+                    <td>
+                        {{ row.invoice_number }}
+                    </td>
+                    <td>
+                        {{ row.total_amount | cash }}
+                    </td>
+                    <td>
+                        <div class="record-actions">
+                            <a class="btn small soft" href="{{ url_for('workbench.change_purchase', purchase_id=row.purchase_id, action='edit') }}">Edit</a><a class="btn small" href="{{ url_for('workbench.change_purchase', purchase_id=row.purchase_id, action='delete') }}">Delete</a>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5">
+                        No purchases found in this date range.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
 {% endblock %}

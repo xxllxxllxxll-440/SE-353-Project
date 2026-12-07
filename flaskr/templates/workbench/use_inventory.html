@@ -1,33 +1,62 @@
+{# Inventory usage form for deducting consumed or damaged stock. #}
 {% extends 'base.html' %}
 {% block title %}Record inventory usage{% endblock %}
 {% block content %}
+{# Main page content #}
+
 <div class="page-top">
-  <div>
-    <div class="crumb">Daily work / Inventory / Record usage</div>
-    <h1 class="page-title">Record inventory usage</h1>
-    <p class="page-subtitle">Subtract ingredients or supplies that have been used, wasted or damaged.</p>
-  </div>
-  <div class="head-actions"><a class="btn soft" href="{{ url_for('workbench.inventory') }}">Back to inventory</a></div>
-</div>
-{% if item %}
-<section class="panel">
-  <h2>{{ item.name }}</h2>
-  <p class="correction-summary">Stock on hand: <strong>{{ item.quantity_on_hand }} {{ item.unit }}</strong> &nbsp; | &nbsp; Reorder at: {{ item.reorder_level }} {{ item.unit }}</p>
-  {% if item.quantity_on_hand > 0 %}
-  <form method="post">
-    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-    <div class="form-grid">
-      <label class="field">Quantity used ({{ item.unit }}) *
-        <input type="number" name="quantity" min="0.01" max="{{ item.quantity_on_hand }}" step="0.01" required value="{{ request.form.get('quantity', '') }}">
-      </label>
-      <label class="field">Reason *
-        <input type="text" name="reason" maxlength="255" required placeholder="Food preparation, waste, damage..." value="{{ request.form.get('reason', '') }}">
-      </label>
+    <div>
+        <div class="crumb">
+            Daily work / Inventory / Record usage
+        </div>
+        <h1 class="page-title">
+            Record inventory usage
+        </h1>
+        <p class="page-subtitle">
+            Subtract ingredients or supplies that have been used, wasted or damaged.
+        </p>
     </div>
-    <p class="helper">This reduces stock only. No new expense is recorded because inventory purchases are already accounted for.</p>
-    <div class="correction-footer"><button class="btn primary" type="submit">Save usage</button><a class="btn" href="{{ url_for('workbench.inventory') }}">Cancel</a></div>
-  </form>
-  {% else %}<p class="helper">There is no stock available to deduct.</p>{% endif %}
+    <div class="head-actions">
+        <a class="btn soft" href="{{ url_for('workbench.inventory') }}">Back to inventory</a>
+    </div>
+</div>
+
+{% if item %}
+
+<section class="panel">
+    <h2>
+        {{ item.name }}
+    </h2>
+    <p class="correction-summary">
+        Stock on hand: <strong>{{ item.quantity_on_hand }} {{ item.unit }}</strong> &nbsp; | &nbsp; Reorder at: {{ item.reorder_level }} {{ item.unit }}
+    </p>
+    
+  {% if item.quantity_on_hand > 0 %}
+  
+    <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+            <label class="field">Quantity used ({{ item.unit }}) *
+        <input type="number" name="quantity" min="0.01" max="{{ item.quantity_on_hand }}" step="0.01" required value="{{ request.form.get('quantity', '') }}">
+                </label>
+            <label class="field">Reason *
+        <input type="text" name="reason" maxlength="255" required placeholder="Food preparation, waste, damage..." value="{{ request.form.get('reason', '') }}">
+                </label>
+        </div>
+        <p class="helper">
+            This reduces stock only. No new expense is recorded because inventory purchases are already accounted for.
+        </p>
+        <div class="correction-footer">
+            <button class="btn primary" type="submit">Save usage</button><a class="btn" href="{{ url_for('workbench.inventory') }}">Cancel</a>
+        </div>
+    </form>
+    
+  {% else %}
+    <p class="helper">
+        There is no stock available to deduct.
+    </p>
+    {% endif %}
 </section>
+
 {% endif %}
 {% endblock %}
